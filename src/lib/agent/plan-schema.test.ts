@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { PLAN_JSON_SCHEMA, PlanZ, renderPlanMarkdown, type Plan } from "./plan-schema";
+import {
+  PLAN_JSON_SCHEMA,
+  PlanZ,
+  parsePlanVersionMetadata,
+  renderPlanMarkdown,
+  renderPlanMarkdownWithAnswers,
+  type Plan,
+} from "./plan-schema";
 
 const fixture: Plan = {
   summary: "Fix the off-by-one error in the pagination helper.",
@@ -81,5 +88,50 @@ describe("renderPlanMarkdown", () => {
 
   it("is deterministic (stable output for the same input)", () => {
     expect(renderPlanMarkdown(fixture)).toBe(renderPlanMarkdown(fixture));
+  });
+});
+
+describe("renderPlanMarkdownWithAnswers", () => {
+  it("appends an authoritative answers section when answers exist", () => {
+    const md = renderPlanMarkdownWithAnswers(fixture, [
+      { question: "Should page numbers stay 1-based?", answer: "Yes, keep 1-based." },
+    ]);
+    expect(md).toContain("## Human answers (authoritative)");
+    expect(md).toContain("**Q:** Should page numbers stay 1-based?");
+    expect(md).toContain("**A:** Yes, keep 1-based.");
+    // The base render is preserved.
+    expect(md).toContain("## Summary");
+  });
+
+  it("returns the base render unchanged when there are no answers", () => {
+    expect(renderPlanMarkdownWithAnswers(fixture, [])).toBe(renderPlanMarkdown(fixture));
+  });
+});
+
+describe("parsePlanVersionMetadata", () => {
+  it("parses the envelope shape with answers", () => {
+    const answers = [{ question: "Q?", answer: "A." }];
+    const result = parsePlanVersionMetadata({ plan: fixture, answers });
+    expect(result.plan).not.toBeNull();
+    expect(result.plan?.complexity).toBe("M");
+    expect(result.answers).toEqual(answers);
+  });
+
+  it("parses the envelope without answers", () => {
+    const result = parsePlanVersionMetadata({ plan: fixture });
+    expect(result.plan?.summary).toBe(fixture.summary);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("falls back to a legacy bare Plan (no answers)", () => {
+    const result = parsePlanVersionMetadata(fixture);
+    expect(result.plan?.summary).toBe(fixture.summary);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("returns a null plan for unstructured metadata (e.g. {} from a raw edit)", () => {
+    const result = parsePlanVersionMetadata({});
+    expect(result.plan).toBeNull();
+    expect(result.answers).toEqual([]);
   });
 });

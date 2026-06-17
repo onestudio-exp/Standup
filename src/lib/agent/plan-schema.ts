@@ -30,6 +30,51 @@ export const PlanZ = z.object({
 
 export type Plan = z.infer<typeof PlanZ>;
 
+/**
+ * A human reviewer's answer to one of the plan's `questions_for_human`.
+ * The question text is snapshotted alongside the answer so it stays meaningful
+ * even if a later version reorders or rewrites the questions.
+ */
+export const AnswerZ = z.object({
+  question: z.string(),
+  answer: z.string(),
+});
+
+export type Answer = z.infer<typeof AnswerZ>;
+
+/**
+ * Envelope stored in `plan_versions.metadata` for answer/edit versions:
+ * the structured plan plus any human answers. Agent-authored v1 rows predate
+ * this envelope and store a bare `Plan` — `parsePlanVersionMetadata` accepts
+ * both shapes.
+ */
+export const PlanVersionMetadataZ = z.object({
+  plan: PlanZ,
+  answers: z.array(AnswerZ).optional(),
+});
+
+export type PlanVersionMetadata = z.infer<typeof PlanVersionMetadataZ>;
+
+/**
+ * Tolerant reader for `plan_versions.metadata`. Accepts the new envelope
+ * (`{ plan, answers }`), legacy bare `Plan` rows (→ no answers), and anything
+ * else (e.g. `{}` from a raw-markdown edit → `{ plan: null, answers: [] }`).
+ */
+export function parsePlanVersionMetadata(raw: unknown): {
+  plan: Plan | null;
+  answers: Answer[];
+} {
+  const envelope = PlanVersionMetadataZ.safeParse(raw);
+  if (envelope.success) {
+    return { plan: envelope.data.plan, answers: envelope.data.answers ?? [] };
+  }
+  const bare = PlanZ.safeParse(raw);
+  if (bare.success) {
+    return { plan: bare.data, answers: [] };
+  }
+  return { plan: null, answers: [] };
+}
+
 /** Plain JSON Schema mirror of PlanZ for structured-output prompting. */
 export const PLAN_JSON_SCHEMA = {
   type: "object",
@@ -166,6 +211,33 @@ export function renderPlanMarkdown(plan: Plan): string {
 
   lines.push("## Test strategy");
   lines.push(plan.test_strategy);
+  lines.push("");
+
+  return lines.join("\n");
+}
+
+/**
+ * Render a plan's markdown with an authoritative "Human answers" section
+ * appended when a reviewer has answered any of its questions. The base render
+ * is unchanged (`renderPlanMarkdown`); the appended section is what the
+ * executor reads as binding human decisions.
+ */
+export function renderPlanMarkdownWithAnswers(plan: Plan, answers: Answer[]): string {
+  const base = renderPlanMarkdown(plan);
+  if (answers.length === 0) {
+    return base;
+  }
+
+  const lines: string[] = [base.trimEnd(), ""];
+  lines.push("## Human answers (authoritative)");
+  lines.push(
+    "These answers were provided by a human reviewer and OVERRIDE any ambiguous or conflicting guidance elsewhere in this plan. Treat them as binding decisions.",
+  );
+  lines.push("");
+  answers.forEach((entry, i) => {
+    lines.push(`${i + 1}. **Q:** ${entry.question}`);
+    lines.push(`   **A:** ${entry.answer}`);
+  });
   lines.push("");
 
   return lines.join("\n");
