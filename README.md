@@ -21,7 +21,7 @@ cp .env.example .env
 docker compose up
 ```
 
-Then open http://localhost:3000. The `migrate` service applies database
+Then open http://localhost:3333. The `migrate` service applies database
 migrations before `app` and `worker` start.
 
 ### Local development (without Docker)
@@ -30,7 +30,7 @@ migrations before `app` and `worker` start.
 npm install
 docker compose up postgres -d   # or any local Postgres 17
 npm run db:migrate
-npm run dev          # web on :3000
+npm run dev          # web on :3333
 npm run dev:worker   # worker (separate terminal)
 ```
 
@@ -84,9 +84,9 @@ Then fill it in:
   bytes, which `rand -base64 32` produces.)
 - **`AUTH_GITHUB_ID`** / **`AUTH_GITHUB_SECRET`** — create a GitHub OAuth app at
   <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**:
-  - **Homepage URL**: `http://localhost:3000`
+  - **Homepage URL**: `http://localhost:3333`
   - **Authorization callback URL**:
-    `http://localhost:3000/api/auth/callback/github`
+    `http://localhost:3333/api/auth/callback/github`
 
   Copy the **Client ID** into `AUTH_GITHUB_ID`, generate a client secret and copy
   it into `AUTH_GITHUB_SECRET`.
@@ -112,13 +112,13 @@ plus the pg-boss schema. Confirm with
 In two terminals:
 
 ```bash
-npm run dev                              # web on http://localhost:3000
+npm run dev                              # web on http://localhost:3333
 npx tsx --env-file=.env worker/index.ts  # worker
 ```
 
 ### 6. First run in the dashboard
 
-1. Open <http://localhost:3000> and **Sign in with GitHub** (your login must be
+1. Open <http://localhost:3333> and **Sign in with GitHub** (your login must be
    in `ALLOWED_GITHUB_LOGINS`).
 2. Go to **Settings**:
    - Paste a GitHub **fine-grained PAT** (Contents R/W, Issues R, PRs R/W) and
@@ -142,7 +142,7 @@ npx tsx --env-file=.env worker/index.ts  # worker
 | `AUTH_SECRET` | yes | Auth.js session secret — `openssl rand -base64 32` |
 | `AUTH_GITHUB_ID` | yes | GitHub OAuth app client ID (dashboard sign-in) |
 | `AUTH_GITHUB_SECRET` | yes | GitHub OAuth app client secret |
-| `AUTH_URL` | yes | Canonical app URL, e.g. `http://localhost:3000` |
+| `AUTH_URL` | yes | Canonical app URL, e.g. `http://localhost:3333` |
 | `SECRETS_ENCRYPTION_KEY` | yes | AES-256-GCM key for secrets at rest (base64, exactly 32 bytes) — `openssl rand -base64 32` |
 | `ALLOWED_GITHUB_LOGINS` | yes | Comma-separated GitHub usernames allowed to sign in |
 | `GITHUB_PAT` | no | Bootstrap fallback GitHub token (before settings UI is configured) |
