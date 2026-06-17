@@ -11,7 +11,12 @@ import { and, eq, inArray, max } from "drizzle-orm";
 
 import { getDb } from "../db/client";
 import { executions, plans, planVersions } from "../db/schema";
-import type { Plan } from "./agent/plan-schema";
+import {
+  type Answer,
+  type Plan,
+  parsePlanVersionMetadata,
+  renderPlanMarkdownWithAnswers,
+} from "./agent/plan-schema";
 import { enqueueExecutePlan } from "./queue";
 
 /** Walk err.cause chain looking for a Postgres unique violation (23505). */
@@ -147,6 +152,98 @@ export async function editPlan(
         planId,
         version: nextVersion,
         contentMd,
+        authorType: "user",
+        authorUserId: userId,
+      })
+      .returning({ id: planVersions.id });
+
+    const set: Partial<typeof plans.$inferInsert> = {
+      currentVersionId: versionRow.id,
+      updatedAt: new Date(),
+    };
+    if (plan.status === "approved") {
+      set.status = "draft";
+      set.approvedBy = null;
+      set.approvedAt = null;
+    }
+    await tx.update(plans).set(set).where(eq(plans.id, planId));
+  });
+}
+
+/**
+ * Record human answers to the current version's `questions_for_human` as a new
+ * user-authored version whose markdown carries an authoritative answers section
+ * (which the executor reads verbatim). Answers are merged with any already
+ * saved on the current version (by question text) so re-answering one question
+ * preserves the others. Answering an approved plan resets it to draft.
+ */
+export async function answerPlanQuestions(
+  planId: number,
+  answers: Array<{ index: number; answer: string }>,
+  userId: number,
+): Promise<void> {
+  const db = getDb();
+  await db.transaction(async (tx) => {
+    const [plan] = await tx
+      .select()
+      .from(plans)
+      .where(eq(plans.id, planId))
+      .for("update");
+    if (!plan) {
+      throw new Error(`plan ${planId} not found`);
+    }
+    if (plan.status !== "draft" && plan.status !== "approved") {
+      throw new Error(`cannot answer questions for plan in status '${plan.status}'`);
+    }
+    if (plan.currentVersionId === null) {
+      throw new Error(`plan ${planId} has no current version`);
+    }
+
+    const [currentVersion] = await tx
+      .select()
+      .from(planVersions)
+      .where(eq(planVersions.id, plan.currentVersionId))
+      .limit(1);
+    if (!currentVersion) {
+      throw new Error(`plan version ${plan.currentVersionId} not found`);
+    }
+
+    const { plan: currentPlan, answers: prior } = parsePlanVersionMetadata(
+      currentVersion.metadata,
+    );
+    if (!currentPlan) {
+      throw new Error("cannot answer: current version has no structured plan");
+    }
+
+    // Resolve incoming answers by index against this version's questions, drop
+    // out-of-range / blank, then merge over prior answers (by question text).
+    const merged: Answer[] = [...prior];
+    for (const { index, answer } of answers) {
+      const question = currentPlan.questions_for_human[index];
+      if (question === undefined || answer.trim().length === 0) {
+        continue;
+      }
+      const existing = merged.findIndex((a) => a.question === question);
+      if (existing >= 0) {
+        merged[existing] = { question, answer };
+      } else {
+        merged.push({ question, answer });
+      }
+    }
+
+    const [agg] = await tx
+      .select({ maxVersion: max(planVersions.version) })
+      .from(planVersions)
+      .where(eq(planVersions.planId, planId));
+    const nextVersion = (agg?.maxVersion ?? 0) + 1;
+
+    const [versionRow] = await tx
+      .insert(planVersions)
+      .values({
+        planId,
+        version: nextVersion,
+        contentMd: renderPlanMarkdownWithAnswers(currentPlan, merged),
+        metadata: { plan: currentPlan, answers: merged },
         authorType: "user",
         authorUserId: userId,
       })

@@ -113,5 +113,7 @@ Steps:
 3. Run the project's tests/linters for the affected area and fix any failures you introduced.
 4. Commit all changes with a conventional commit message whose body ends with "refs #${issue.number}".
 
+If the plan contains a "Human answers (authoritative)" section, those answers are binding human decisions: follow them and let them override any ambiguous or conflicting guidance elsewhere in the plan.
+
 Do not push, do not open a PR — the host handles publishing.`;
 }
