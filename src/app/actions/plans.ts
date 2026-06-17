@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { auth } from "@/auth";
 import {
+  answerPlanQuestions,
   approvePlan,
   editPlan,
   rejectPlan,
@@ -22,6 +23,14 @@ import { triggerPlanNow } from "@/lib/run-triggers";
 const IdZ = z.number().int().positive();
 const ContentMdZ = z.string().min(1, "plan content cannot be empty").max(200_000);
 const ReasonZ = z.string().max(10_000).optional();
+const AnswersPayloadZ = z
+  .array(
+    z.object({
+      index: z.number().int().nonnegative(),
+      answer: z.string().max(20_000),
+    }),
+  )
+  .max(100);
 
 async function requireUserId(): Promise<number> {
   const session = await auth();
@@ -42,6 +51,16 @@ export async function saveEditAction(
 ): Promise<void> {
   const userId = await requireUserId();
   await editPlan(IdZ.parse(planId), ContentMdZ.parse(contentMd), userId);
+  revalidateIssueViews();
+}
+
+/** Save human answers to plan questions as a new user-authored version (approved → draft). */
+export async function answerQuestionsAction(
+  planId: number,
+  answers: Array<{ index: number; answer: string }>,
+): Promise<void> {
+  const userId = await requireUserId();
+  await answerPlanQuestions(IdZ.parse(planId), AnswersPayloadZ.parse(answers), userId);
   revalidateIssueViews();
 }
 

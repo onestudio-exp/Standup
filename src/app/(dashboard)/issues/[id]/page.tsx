@@ -15,6 +15,7 @@ import {
   type PlanPanelVersion,
 } from "@/components/plan-panel";
 import { StatusBadge } from "@/components/status-badge";
+import { parsePlanVersionMetadata } from "@/lib/agent/plan-schema";
 import { getDb } from "@/db/client";
 import { executions, issues, planVersions, plans, repos } from "@/db/schema";
 
@@ -83,6 +84,16 @@ export default async function IssueDetailPage({
     contentMd: v.contentMd,
   }));
 
+  // Structured questions + saved answers for the current version, so the panel
+  // can render the answer form (metadata is parsed tolerantly: envelope, legacy
+  // bare plan, or {} for raw-markdown edits → no questions).
+  const currentVersionRow = plan
+    ? (versionRows.find((v) => v.id === plan.currentVersionId) ?? null)
+    : null;
+  const { plan: structuredPlan, answers: savedAnswers } = currentVersionRow
+    ? parsePlanVersionMetadata(currentVersionRow.metadata)
+    : { plan: null, answers: [] };
+
   const labels = Array.isArray(issue.labels) ? (issue.labels as string[]) : [];
   const githubUrl = `https://github.com/${repo.owner}/${repo.name}/issues/${issue.number}`;
 
@@ -149,7 +160,13 @@ export default async function IssueDetailPage({
       </section>
 
       {/* Plan panel (interactive) */}
-      <PlanPanel issueId={issue.id} plan={panelPlan} versions={panelVersions} />
+      <PlanPanel
+        issueId={issue.id}
+        plan={panelPlan}
+        versions={panelVersions}
+        questions={structuredPlan?.questions_for_human ?? []}
+        savedAnswers={savedAnswers}
+      />
 
       {/* Execution history */}
       {executionRows.length > 0 ? (

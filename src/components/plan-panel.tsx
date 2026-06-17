@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import {
+  answerQuestionsAction,
   approveAction,
   executeAction,
   planNowAction,
@@ -52,10 +53,14 @@ export function PlanPanel({
   issueId,
   plan,
   versions,
+  questions,
+  savedAnswers,
 }: {
   issueId: number;
   plan: PlanPanelPlan | null;
   versions: PlanPanelVersion[];
+  questions: string[];
+  savedAnswers: Array<{ question: string; answer: string }>;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -66,6 +71,7 @@ export function PlanPanel({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState<number | null>(null);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<number, string>>({});
 
   const currentVersion = plan
     ? (versions.find((v) => v.id === plan.currentVersionId) ?? versions[0] ?? null)
@@ -149,6 +155,35 @@ export function PlanPanel({
   };
 
   // ------------------------------------------------------------------
+  // Answers to plan questions
+  // ------------------------------------------------------------------
+  const savedFor = (question: string): string =>
+    savedAnswers.find((a) => a.question === question)?.answer ?? "";
+  // Textarea value: the in-progress draft for this index, else the saved answer.
+  const answerValue = (i: number): string =>
+    answerDrafts[i] ?? savedFor(questions[i]);
+  const unansweredCount = questions.filter(
+    (q) => savedFor(q).trim().length === 0,
+  ).length;
+  const answerHasChanges = questions.some(
+    (q, i) => answerValue(i).trim() !== savedFor(q).trim(),
+  );
+  const answerHasContent = questions.some(
+    (_, i) => answerValue(i).trim().length > 0,
+  );
+
+  const handleSaveAnswers = () => {
+    if (!plan) return;
+    const payload = questions
+      .map((_, i) => ({ index: i, answer: answerValue(i) }))
+      .filter((a) => a.answer.trim().length > 0);
+    run(async () => {
+      await answerQuestionsAction(plan.id, payload);
+      setAnswerDrafts({});
+    });
+  };
+
+  // ------------------------------------------------------------------
   // No plan yet
   // ------------------------------------------------------------------
   if (!plan || !shownVersion) {
@@ -186,6 +221,11 @@ export function PlanPanel({
     !editing &&
     (["rejected", "superseded", "executed", "failed"].includes(plan.status) ||
       plan.stale);
+  const canAnswer =
+    questions.length > 0 &&
+    !editing &&
+    !viewingOldVersion &&
+    (plan.status === "draft" || plan.status === "approved");
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white">
@@ -199,6 +239,15 @@ export function PlanPanel({
             className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
           >
             stale — issue changed since this plan was generated
+          </span>
+        ) : null}
+        {unansweredCount > 0 ? (
+          <span
+            title="The plan asks questions that have not been answered yet"
+            className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 ring-1 ring-inset ring-sky-600/20"
+          >
+            {unansweredCount} unanswered{" "}
+            {unansweredCount === 1 ? "question" : "questions"}
           </span>
         ) : null}
         <span className="ms-auto text-xs text-zinc-500">
@@ -296,6 +345,53 @@ export function PlanPanel({
         ) : (
           <MarkdownView content={shownVersion.contentMd} />
         )}
+
+        {/* Answer the plan's questions */}
+        {canAnswer ? (
+          <div className="mt-6 rounded-lg border border-sky-200 bg-sky-50/60 p-4">
+            <h3 className="text-sm font-semibold text-zinc-900">
+              Answer the plan&apos;s questions
+            </h3>
+            <p className="mt-1 text-xs text-zinc-600">
+              Your answers are baked into the plan as authoritative decisions the
+              executor must follow.
+            </p>
+            {plan.status === "approved" ? (
+              <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Saving answers to an approved plan resets it to draft — it will
+                need re-approval before it can be executed.
+              </p>
+            ) : null}
+            <div className="mt-3 space-y-3">
+              {questions.map((question, i) => (
+                <div key={i}>
+                  <label className="block text-sm font-medium text-zinc-800">
+                    {question}
+                  </label>
+                  <textarea
+                    value={answerValue(i)}
+                    onChange={(e) =>
+                      setAnswerDrafts((prev) => ({ ...prev, [i]: e.target.value }))
+                    }
+                    rows={2}
+                    placeholder="Your answer…"
+                    className="mt-1 w-full resize-y rounded-md border border-zinc-300 p-2 text-sm text-zinc-800 focus:border-zinc-500 focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={handleSaveAnswers}
+                disabled={isPending || !answerHasContent || !answerHasChanges}
+                className={BTN_PRIMARY}
+              >
+                {isPending ? "Saving…" : "Save answers"}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Action bar */}
